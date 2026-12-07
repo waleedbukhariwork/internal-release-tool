@@ -1,0 +1,128 @@
+# Release pipeline on GitHub + GCP: build ONE signed artifact, then start the rollout.
+#
+# STATUS: written for the real setup, NOT runnable against this local practice repo.
+# Every job is skipped until the repository variables below exist. Before enabling it,
+# shipctl needs three changes (all small, all known):
+#   1. State store in Postgres (Cloud SQL) instead of a local SQLite file, because a CI
+#      runner is thrown away after each job and the lock/audit log must survive.
+#   2. artifact_exists() asks Artifact Registry instead of the local Docker daemon.
+#   3. k8s/app/app.yaml pulls ${IMAGE}@${DIGEST} (no `imagePullPolicy: Never`).
+# Action versions: confirm on each action's Releases page and pin to a full commit SHA.
+#
+# Identity, with no stored keys anywhere:
+#   GitHub signs a short-lived OIDC token for THIS run (repo, workflow, ref, actor).
+#   GCP Workload Identity Federation trusts that token only for this repo + workflow
+#   and swaps it for a ~1h token of ONE service account. Nothing long-lived to leak.
+#   - build job  -> release-builder@  (Artifact Registry writer only)
+#   - canary job -> release-deployer@ (deploy to silo namespaces only; no IAM, no secrets)
+#
+# Promotion past the canary is NOT done here. It stays in shipctl (CLI or dashboard),
+# where an approver who did not start the release signs in and approves. One place
+# for the approval rule, so it can't be bypassed by editing a workflow.
+
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, e.g. v5.1"
+        required: true
+        type: string
+
+permissions: {}              # nothing by default; each job asks for only what it needs
+
+concurrency:
+  group: release             # one release pipeline at a time, repo-wide
+  cancel-in-progress: false  # never kill a rollout halfway
+
+env:
+  IMAGE: ${{ vars.GCP_REGION }}-docker.pkg.dev/${{ vars.GCP_PROJECT }}/silo/silo-app
+
+jobs:
+  build:
+    if: ${{ vars.GCP_WIF_PROVIDER != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write        # lets this job ask GitHub for an OIDC token
+      attestations: write    # provenance record
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    env:
+      VERSION: ${{ inputs.version }}   # passed as data, never pasted into a script
+    steps:
+      - name: Validate version (same rule as shipctl)
+        run: |
+          [[ "$VERSION" =~ ^v[0-9]{1,4}(\.[0-9]{1,4}){0,2}$ ]] || { echo "invalid version: $VERSION"; exit 1; }
+
+      - uses: actions/checkout@v4
+
+      - name: Authenticate to GCP (keyless, Workload Identity Federation)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: release-builder@${{ vars.GCP_PROJECT }}.iam.gserviceaccount.com
+
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Refuse to overwrite an existing version (tags are immutable)
+        run: |
+          gcloud auth configure-docker "${{ vars.GCP_REGION }}-docker.pkg.dev" --quiet
+          if gcloud artifacts docker images describe "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "$IMAGE:$VERSION already exists. Release a new version instead."; exit 1
+          fi
+
+      - name: Build and push
+        id: push
+        run: |
+          docker build --build-arg APP_VERSION="$VERSION" -t "$IMAGE:$VERSION" app/
+          docker push "$IMAGE:$VERSION"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$VERSION" | cut -d@ -f2)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Provenance (who built what, from which commit)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
+
+  canary:
+    needs: build
+    if: ${{ vars.GCP_WIF_PROVIDER != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production   # GitHub environment: required reviewers before this job runs
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -e .
+
+      - name: Authenticate to GCP (deployer identity)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: release-deployer@${{ vars.GCP_PROJECT }}.iam.gserviceaccount.com
+
+      - uses: google-github-actions/get-gke-credentials@v2
+        with:
+          cluster_name: ${{ vars.GKE_CLUSTER }}
+          location: ${{ vars.GCP_REGION }}
+
+      - name: Preflight + canary wave (stops at the approval gate)
+        env:
+          # Identity comes from GitHub's verified context, not from the person typing.
+          SHIPCTL_ACTOR: github:${{ github.triggering_actor }}
+          SHIPCTL_STATE_DATABASE_URL: ${{ vars.SHIPCTL_STATE_DATABASE_URL }}   # change 1 above
+        run: shipctl rollout "$VERSION"

@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.egg-info/
+.shipctl/
+dashboard/node_modules/
+dashboard/.next/
+dashboard/next-env.d.ts
+dashboard/tsconfig.tsbuildinfo
+# Private working notes: stay on this machine, never published.
+docs/HANDOFF_PROMPT.md
+docs/job-description.md
+docs/linkedin-post.md

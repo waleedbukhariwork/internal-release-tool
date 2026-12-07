@@ -1,0 +1,24 @@
+# Target inventory = the "address book" of every customer silo.
+# This file is the SOURCE OF TRUTH for WHICH silos exist and their rollout order.
+# (What version each silo is running is tracked by shipctl's state store.)
+#
+#   name   : silo id (also the Kubernetes namespace)
+#   tenant : the customer who owns this silo
+#   wave   : rollout order (1 = canary, goes first)
+#   region : per-customer config, passed to the app
+
+silos:
+  - name: acme
+    tenant: Acme Corp
+    wave: 1        # canary: lowest-risk customer goes first
+    region: us
+
+  - name: globex
+    tenant: Globex Inc
+    wave: 2
+    region: eu
+
+  - name: initech
+    tenant: Initech LLC
+    wave: 3
+    region: uk

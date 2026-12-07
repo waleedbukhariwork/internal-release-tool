@@ -1,0 +1,7 @@
+# Local stand-in for GKE: one Kubernetes cluster running inside Docker.
+# In the real company this would be a GKE cluster on Google Cloud.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: silos
+nodes:
+  - role: control-plane

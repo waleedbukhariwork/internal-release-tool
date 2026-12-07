@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "shipctl": {
+      "command": ".venv/bin/python",
+      "args": ["-m", "shipctl.mcp_server"]
+    }
+  }
+}

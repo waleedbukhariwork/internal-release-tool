@@ -1,0 +1,24 @@
+# Who may do what with shipctl (RBAC).
+#
+# Design rule: make RISK hard, make RECOVERY easy.
+#   - Promoting a release to more customers needs an approver.
+#   - Rolling back / pausing is open to every operator: never block recovery
+#     behind an approval queue during an incident.
+#
+# Local practice: identity = your OS user (or SHIPCTL_ACTOR to simulate a teammate).
+# Production: identity comes from SSO / OIDC (e.g. GitHub or Google identity), never
+# from a value the caller can set themselves.
+
+roles:
+  operators: [software-engineer, alice, bob]
+  approvers: [alice]
+
+permissions:
+  rollout: operators     # start a release / deploy the canary
+  approve: approvers     # promote beyond the canary
+  rollback: operators
+  pause: operators
+  verify: operators
+
+# The person who started a release may not approve its promotion ("four eyes").
+separation_of_duties: true

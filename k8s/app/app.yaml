@@ -1,0 +1,54 @@
+# The product app, one per silo.
+# __VERSION__, __TENANT__ and __REGION__ are filled in at deploy time.
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: app, labels: { app: silo-app } }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: silo-app } }
+  template:
+    metadata: { labels: { app: silo-app } }
+    spec:
+      containers:
+        - name: app
+          image: silo-app:__VERSION__
+          imagePullPolicy: Never          # local image, no registry
+          env:
+            - { name: TENANT, value: __TENANT__ }
+            - { name: TENANT_REGION, value: __REGION__ }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: db-credentials, key: password } }
+            - name: DATABASE_URL
+              value: postgresql://app:$(DB_PASSWORD)@postgres:5432/app
+          ports: [{ containerPort: 8000 }]
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+            limits: { memory: 192Mi }
+          # Startup: give a slow start up to 60s before liveness can kill anything.
+          startupProbe:
+            httpGet: { path: /healthz, port: 8000 }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 12
+          # Liveness: restart only if truly stuck. Lenient on purpose: the default 1s
+          # timeout killed healthy-but-slow pods under host memory pressure, turning
+          # "slow" into a CrashLoopBackOff (observed 2026-12-03). ~60s of failures needed.
+          livenessProbe:
+            httpGet: { path: /healthz, port: 8000 }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          # Readiness: stop traffic quickly if DB/tables aren't OK (no restart).
+          readinessProbe:
+            httpGet: { path: /readyz, port: 8000 }
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+---
+apiVersion: v1
+kind: Service
+metadata: { name: app }
+spec:
+  selector: { app: silo-app }
+  ports: [{ port: 80, targetPort: 8000 }]

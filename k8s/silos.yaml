@@ -1,0 +1,40 @@
+# One namespace per customer = one "silo".
+# Labels let tools find silos (e.g. kubectl get ns -l platform/silo=true).
+# ResourceQuota = each customer gets a fixed budget, so one noisy customer
+# cannot eat all the cluster's CPU/memory (a basic form of tenant isolation).
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: acme
+  labels: { platform/silo: "true", platform/tenant: acme, platform/wave: "1" }
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: { name: silo-budget, namespace: acme }
+spec:
+  hard: { requests.cpu: "500m", requests.memory: 512Mi, pods: "10" }
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: globex
+  labels: { platform/silo: "true", platform/tenant: globex, platform/wave: "2" }
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: { name: silo-budget, namespace: globex }
+spec:
+  hard: { requests.cpu: "500m", requests.memory: 512Mi, pods: "10" }
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: initech
+  labels: { platform/silo: "true", platform/tenant: initech, platform/wave: "3" }
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: { name: silo-budget, namespace: initech }
+spec:
+  hard: { requests.cpu: "500m", requests.memory: 512Mi, pods: "10" }
