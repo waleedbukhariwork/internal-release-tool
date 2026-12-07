@@ -7,7 +7,7 @@
 #      runner is thrown away after each job and the lock/audit log must survive.
 #   2. artifact_exists() asks Artifact Registry instead of the local Docker daemon.
 #   3. k8s/app/app.yaml pulls ${IMAGE}@${DIGEST} (no `imagePullPolicy: Never`).
-# Action versions: confirm on each action's Releases page and pin to a full commit SHA.
+# Actions are pinned to full commit SHAs, with the release tag in a comment.
 #
 # Identity, with no stored keys anywhere:
 #   GitHub signs a short-lived OIDC token for THIS run (repo, workflow, ref, actor).
@@ -57,15 +57,15 @@ jobs:
         run: |
           [[ "$VERSION" =~ ^v[0-9]{1,4}(\.[0-9]{1,4}){0,2}$ ]] || { echo "invalid version: $VERSION"; exit 1; }
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Authenticate to GCP (keyless, Workload Identity Federation)
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: release-builder@${{ vars.GCP_PROJECT }}.iam.gserviceaccount.com
 
-      - uses: google-github-actions/setup-gcloud@v2
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
       - name: Refuse to overwrite an existing version (tags are immutable)
         run: |
@@ -83,7 +83,7 @@ jobs:
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
       - name: Provenance (who built what, from which commit)
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
           subject-digest: ${{ steps.push.outputs.digest }}
@@ -101,21 +101,21 @@ jobs:
     env:
       VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
 
       - run: pip install -e .
 
       - name: Authenticate to GCP (deployer identity)
-        uses: google-github-actions/auth@v3
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: release-deployer@${{ vars.GCP_PROJECT }}.iam.gserviceaccount.com
 
-      - uses: google-github-actions/get-gke-credentials@v2
+      - uses: google-github-actions/get-gke-credentials@3da1e46a907576cefaa90c484278bb5b259dd395 # v3.0.0
         with:
           cluster_name: ${{ vars.GKE_CLUSTER }}
           location: ${{ vars.GCP_REGION }}

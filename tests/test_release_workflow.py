@@ -37,6 +37,13 @@ def test_user_input_never_pasted_into_scripts():
             assert "inputs." not in step.get("run", ""), step
 
 
+def test_every_action_is_pinned_to_a_commit_sha():
+    # A tag like @v7 can be moved to different code; a 40-character SHA cannot.
+    for wf in sorted((Path(__file__).resolve().parent.parent / ".github/workflows").glob("*.yml")):
+        for ref in re.findall(r"uses:\s*([^\s#]+)", wf.read_text()):
+            assert re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", ref), f"{wf.name}: {ref} is not SHA-pinned"
+
+
 def test_rollout_never_cancelled_and_never_auto_approved():
     assert WF["concurrency"]["cancel-in-progress"] is False
     assert "--approve" not in WF_TEXT.split("jobs:", 1)[1]
